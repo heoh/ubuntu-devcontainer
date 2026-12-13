@@ -1,73 +1,136 @@
-# Devcontainer
+# Ubuntu Devcontainer
 
-Docker container for development
+A personal Ubuntu 26.04 development environment that runs in Docker and is used like a remote machine: connect over SSH or with VS Code, and keep your home directory between rebuilds.
 
-## How to use it
+## What's inside
 
-Connect with ssh and use it like a remote server.
+| Component | Details |
+|---|---|
+| OS | Ubuntu 26.04 (`mcr.microsoft.com/devcontainers/base:ubuntu26.04`) with `build-essential` |
+| User | An account with your host username and `sudo` access |
+| SSH server | Port `2222`, public-key authentication only |
+| Docker | Docker-in-Docker: a separate Docker daemon inside the container |
+| NVIDIA CUDA | The GPU is used when the host has one; the container also starts without a GPU |
+| Git | Latest |
+| Java | Latest JDK (via SDKMAN) |
+| Node.js | Latest LTS (via nvm) |
 
-### Run
+The container restarts automatically after a Docker or host restart, unless you stopped it yourself.
+
+## Requirements
+
+On the host:
+
+- Docker
+- Either the [Dev Container CLI](https://github.com/devcontainers/cli) (`devcontainer`) or Node.js (`npx`). The scripts use `devcontainer` if it is installed and fall back to `npx @devcontainers/cli` otherwise.
+- For GPU support: an NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). On Windows, WSL 2 with Docker Desktop or Docker Engine and GPU support enabled.
+
+## Quick start
 
 ```sh
-docker-compose up -d
+git clone https://github.com/heoh/ubuntu-devcontainer.git
+cd ubuntu-devcontainer
+
+# Add your public key so you can log in over SSH
+cat ~/.ssh/id_ed25519.pub >> user/.ssh/authorized_keys
+chmod 700 user/.ssh
+chmod 600 user/.ssh/authorized_keys
+
+./start.sh
 ```
 
-### Stop
+Then connect:
 
 ```sh
-docker-compose down
+ssh -p 2222 $USER@localhost
 ```
 
-### Setting
+From another machine on the network, replace `localhost` with the host's address.
 
-You can configure it by editing *docker-compose.yml*.
+## Scripts
 
-## Components
+Run these from the repository root on the host.
 
-### OpenSSH-Server
+| Script | What it does |
+|---|---|
+| `./start.sh` | Creates and starts the container, building the image if needed. If the container already exists, starts it. |
+| `./stop.sh` | Stops the container. It does not restart until you run `./start.sh`. |
+| `./down.sh` | Removes the container. Your home directory and the inner Docker data are kept. |
+| `./build.sh` | Builds the image without starting a container. |
 
-To enable it, set the build argument to `use_openssh_server=true`.
+## Your home directory
 
-You can change the ssh port by editing *docker-compose.yml*.
+The `user/` folder in this repository is mounted as your home directory, `/home/<username>`, inside the container. Everything in it survives `./down.sh` and rebuilds: dotfiles, SSH keys, projects, caches, and tools installed under your home (for example with `pip install --user`).
 
-When you run the container, configuration files are created in *data/ssh*:
-* *data/ssh/.ssh/authorized_keys*: You can set the public key.
-* *data/ssh/config/sshd_config*: You can modify the config of the ssh server.
+Everything outside your home directory is reset when the container is recreated. This includes packages installed with `apt` and changes to `/etc`. If you need a system package permanently, add it to the image (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
-After modifying the configuration file, container restart is required.
+Images, containers and volumes of the inner Docker are stored in a Docker volume, so they also survive `./down.sh`.
 
-### Docker
+`user/.ssh/` is ignored by Git, so your keys are never committed.
 
-To enable it, set the build argument to `use_docker=true`.
+## Accounts and passwords
 
-To run docker commands without root privileges, set the environment variable to `DOCKER_ALLOWS_NON_ROOT=true`.
+- Your username, UID and GID are taken from the host user that runs `./start.sh`, so files in `user/` keep the right owner on the host.
+- The initial password is the same as your username. It is only needed for `sudo`, because SSH accepts public keys only.
+- You can change it with `passwd`, but the change is lost when the container is recreated.
 
-There are two ways to use Docker inside a container.
+## Connecting with VS Code
 
-#### Docker-out-of-Docker
+Either of these works:
 
-Share the host's docker daemon into a container.
+- **Remote - SSH**: add a host entry and connect like any remote server.
 
-Add this in *docker-compose.yml*:
-```yml
-services:
-  devcontainer:
-    volumes:
-      - /var/run:/mnt/host/var/run
+  ```
+  Host devcontainer
+      HostName localhost
+      Port 2222
+      User <your-username>
+  ```
+
+- **Dev Containers**: once the container is running, use *Dev Containers: Attach to Running Container...*.
+
+## Using the GPU
+
+Check that the GPU is visible:
+
+```sh
+nvidia-smi
 ```
 
-If you are using *WSL* and *Docker Desktop for Windows*, set the environment to `DOCKER_GID=1001`.
+The CUDA toolkit is installed in `/usr/local/cuda`, but its `bin` folder is not on `PATH`. To use `nvcc` and the other tools, add this to `~/.bashrc` or `~/.zshrc`:
 
-#### Docker-in-Docker
-
-The container uses a host-independent Docker daemon.
-
-Don't mount */var/run* to container. 
-
-Docker daemon will not run due to iptables permission issue. To resolve it, add this in *docker-compose.yml*:
-```yml
-services:
-  devcontainer:
-    cap_add:
-      - NET_ADMIN
+```sh
+export PATH=/usr/local/cuda/bin:$PATH
 ```
+
+If the host has no NVIDIA GPU, the container still starts; only GPU features are unavailable.
+
+## Applying configuration changes
+
+After you pull changes or edit anything in `.devcontainer/`, recreate the container:
+
+```sh
+./down.sh
+./start.sh
+```
+
+Your home directory is kept.
+
+## Troubleshooting
+
+**`ssh: connect to host localhost port 2222: Connection refused`**
+Check that the container is running (`docker ps`) and that no other program on the host uses port 2222.
+
+**`Permission denied (publickey)`**
+Make sure your public key is in `user/.ssh/authorized_keys`. The SSH server also refuses keys when the folder or file can be written by other users, which is the default after `git clone`:
+
+```sh
+chmod 700 user/.ssh
+chmod 600 user/.ssh/authorized_keys
+```
+
+**`nvidia-smi: command not found` or no GPU is listed**
+Check that `nvidia-smi` works on the host and that the NVIDIA Container Toolkit is installed, then recreate the container.
+
+**Files in your home directory are owned by the wrong user**
+The container user's UID must match your host UID. This happens automatically when you use `./start.sh`, but not when you open the folder with *Reopen in Container* in VS Code. Recreate the container with `./down.sh` and `./start.sh`. See [CONTRIBUTING.md](CONTRIBUTING.md#user-and-uid-mapping) for details.
