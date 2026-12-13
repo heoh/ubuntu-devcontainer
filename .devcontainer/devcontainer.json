@@ -5,8 +5,8 @@
     "args": {
       "VARIANT": "ubuntu26.04",
       "USERNAME": "${localEnv:USER}",
-      "USER_UID": "${localEnv:UID:1000}",
-      "USER_GID": "${localEnv:UID:1000}",
+      "USER_UID": "${localEnv:HOST_UID:1000}",
+      "USER_GID": "${localEnv:HOST_GID:1000}",
       "VSCODE_UID": "2000",
       "VSCODE_GID": "2000"
     }

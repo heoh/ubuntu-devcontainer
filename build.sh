@@ -6,6 +6,10 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 workspace_dir="${script_dir}"
 config_dir="$(cd -- "${workspace_dir}/.devcontainer" && pwd)"
 
+# Build the container user with the host user's UID and GID
+export HOST_UID="$(id -u)"
+export HOST_GID="$(id -g)"
+
 if command -v devcontainer >/dev/null 2>&1; then
   devcontainer_cmd=(devcontainer)
 elif command -v npx >/dev/null 2>&1; then
